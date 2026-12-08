@@ -12,7 +12,8 @@
     "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "prebuild": "npm run clean",
     "build": "rollup --config rollup.config.prod.ts --configPlugin @rollup/plugin-typescript",
-    "dev": "rollup --config rollup.config.dev.ts -w --configPlugin @rollup/plugin-typescript"
+    "dev": "rollup --config rollup.config.dev.ts -w --configPlugin @rollup/plugin-typescript",
+    "test": "vitest run"
   },
   "repository": {
     "type": "git",
@@ -40,6 +41,7 @@
     "@web/rollup-plugin-import-meta-assets": "^2.2.1",
     "axios": "^1.6.8",
     "date-fns": "^4.1.0",
+    "jsdom": "^26.1.0",
     "nanoevents": "^9.0.0",
     "path": "^0.12.7",
     "rimraf": "^5.0.5",
@@ -49,7 +51,8 @@
     "rollup-plugin-postcss": "^4.0.2",
     "tslib": "^2.6.2",
     "typescript": "^5.4.3",
-    "video.js": "^8.19.1"
+    "video.js": "^8.19.1",
+    "vitest": "^3.2.4"
   },
   "dependencies": {
     "@types/xml2js": "^0.4.14",
