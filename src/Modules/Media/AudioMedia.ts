@@ -19,7 +19,7 @@
  * along with Xibo.  If not, see <http://www.gnu.org/licenses/>.
  */
 import { IMedia } from '../../Types/Media';
-import { capitalizeStr } from '../Generators';
+import { capitalizeStr, playOrPlayMuted } from '../Generators';
 
 import './media.css';
 
@@ -27,7 +27,6 @@ export function AudioMedia(media: IMedia) {
     const audioMediaObject = {
         init() {
             const $audioMedia = media.html as HTMLAudioElement;
-            let $playBtn: HTMLButtonElement | null = null;
 
             if ($audioMedia) {
                 $audioMedia.onloadstart = () => {
@@ -43,33 +42,23 @@ export function AudioMedia(media: IMedia) {
                 };
                 $audioMedia.onplaying = () => {
                     console.debug(`${capitalizeStr(media.mediaType)} for media > ${media.id} is now playing . . .`);
-
-                    if ($playBtn !== null) {
-                        $playBtn.remove();
-                    }
                 };
 
-                const audioPlayPromise = $audioMedia.play();
-    
-                if (audioPlayPromise !== undefined) {
-                    audioPlayPromise.then(() => {
-                        console.debug('autoplay started . . .');
-                        // Autoplay restarted
-                    }).catch(error => {
-                        if (error.name === 'NotAllowedError') {
-                            // Let's show a play audio button
-                            $playBtn = document.createElement('button');
+                // Muted, the audio still runs for its duration, so the widget
+                // and the layout keep their timing
+                const muteAudio = () => {
+                    if ($audioMedia.muted) return false;
+                    $audioMedia.muted = true;
+                    return true;
+                };
 
-                            $playBtn.classList.add('play-audio-btn');
-                            $playBtn.textContent = 'Play Audio';
-                            $playBtn.addEventListener('click', () => {
-                                $audioMedia.muted = false;
-                                $audioMedia.play();
-                            });
-                            $audioMedia.parentNode?.insertBefore($playBtn, $audioMedia.nextSibling);
-                        }
+                playOrPlayMuted(() => $audioMedia.play(), muteAudio, media)
+                    .then(() => {
+                        console.debug('autoplay started . . .');
+                    })
+                    .catch((error) => {
+                        console.warn(`XLR >> AudioMedia: media ${media.id} could not play`, error);
                     });
-                }
                 if (media.duration === 0) {
                     $audioMedia.ondurationchange = () => {
                         console.debug('Showing Media ' + media.id + ' for ' + $audioMedia.duration + 's of Region ' + media.region.regionId);

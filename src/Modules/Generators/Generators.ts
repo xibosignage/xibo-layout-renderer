@@ -830,7 +830,75 @@ export function prepareHtmlMedia(media: IMedia, region: IRegion) {
 
 export enum FaultCodes {
     FaultVideoSource = 2001,
+    /** The browser blocked a widget's sound, so it plays muted */
+    FaultSoundBlocked = 2010,
     FaultVideoUnexpected = 2099,
+}
+
+let soundBlockedReported = false;
+
+/** For tests: let the next blocked sound be reported again */
+export function resetSoundBlockedReport() {
+    soundBlockedReported = false;
+}
+
+/**
+ * Play a video or audio widget, and when the browser's autoplay policy refuses
+ * to play it with sound (NotAllowedError), play it muted instead. Muted
+ * autoplay is always allowed, so the widget and its layout keep playing.
+ *
+ * `mute` mutes the element and returns whether it was playing with sound; an
+ * element that was already muted has nothing to fall back to, so its error is
+ * rethrown. Any other error is rethrown too.
+ */
+export async function playOrPlayMuted(
+    play: () => Promise<unknown> | undefined,
+    mute: () => boolean,
+    media: IMedia,
+) {
+    try {
+        await play();
+    } catch (error) {
+        if ((error as Error)?.name !== 'NotAllowedError' || !mute()) {
+            throw error;
+        }
+
+        console.warn(`XLR >> ${capitalizeStr(media.mediaType)} for media ${media.id}: the browser blocked its sound, playing muted`);
+        await play();
+        reportSoundBlocked(media);
+    }
+}
+
+/**
+ * Tell the player, once per page load, that the browser is blocking sound.
+ *
+ * It is a display fault, not a layout one: no layoutId, because ChromeOS
+ * treats a layout with an active fault as invalid and stops scheduling it,
+ * and the layout is playing fine.
+ */
+function reportSoundBlocked(media: IMedia) {
+    if (soundBlockedReported) return;
+    soundBlockedReported = true;
+
+    const platform = media.region.xlr.config.platform;
+    const fault = {
+        type: 'MEDIA_FAULT',
+        code: FaultCodes.FaultSoundBlocked,
+        reason: 'Sound blocked by the browser\'s autoplay policy, playing muted',
+        mediaId: media.id,
+        layoutId: 0,
+        date: format(new Date(), 'yyyy-MM-dd HH:mm:ss'),
+        expires: format(new Date(setExpiry(1)), 'yyyy-MM-dd HH:mm:ss'),
+    };
+
+    if (platform === ConsumerPlatform.CHROMEOS) {
+        const playerSW = PwaSW();
+        playerSW.getSW()
+          .then((hasSW) => hasSW && playerSW.postMsg(fault))
+          .catch((error) => console.warn('XLR >> Could not report blocked sound', error));
+    } else if (platform === ConsumerPlatform.ELECTRON) {
+        new BroadcastChannel('player-faults-bc').postMessage(fault);
+    }
 }
 
 export async function playerReportFault(msg: string, media: IMedia, code: number = FaultCodes.FaultVideoUnexpected) {
