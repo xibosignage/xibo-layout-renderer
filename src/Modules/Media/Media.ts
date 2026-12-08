@@ -100,6 +100,8 @@ export class Media implements IMedia {
     playlistIsRandom: boolean = false;
     private isSspWidget: boolean = false;
     private mediaTimeCount = 0;
+    // Has the next media in the region been preloaded during this play?
+    private nextMediaPrepared = false;
     private xlr: IXlr = <IXlr>{};
     private readonly statsBC = new BroadcastChannel('statsBC');
     private hasCommandExecuted: boolean;
@@ -241,6 +243,9 @@ export class Media implements IMedia {
             // A user-triggered next/prev action may have already moved currMedia
             // on, in which case the timer firing here would cause a double-advance.
             if (media === media.region.currMedia) {
+                // A widget that ends before its preload point (xiboIC.expireNow, or a
+                // shortened duration) has not prepared the next one yet
+                this.prepareNextMediaOnce();
                 media.region.playNextMedia();
             }
         });
@@ -307,7 +312,7 @@ export class Media implements IMedia {
 
         const preloadTimeMs = 2000;
         let preloadTimeBufferMs = ((startDurationS * 1000) / 2) - preloadTimeMs;
-        let isPreparingNextMedia = false;
+        this.nextMediaPrepared = false;
 
         if (preloadTimeBufferMs < preloadTimeMs) {
             // Use media duration when preloadTimeBufferMs is less than the preloadTimeMs
@@ -317,7 +322,7 @@ export class Media implements IMedia {
         console.debug('<><> XLR.debug >> [Media::startMediaTimer]', {
             preloadTimeMs,
             preloadTimeBufferMs,
-            isPreparingNextMedia,
+            nextMediaPrepared: this.nextMediaPrepared,
             mediaDuration: startDurationS,
         });
 
@@ -341,12 +346,8 @@ export class Media implements IMedia {
             this.mediaTimeCount = Math.floor(elapsedTimeMs / 1000);
 
             // Trigger preload when we reach the buffer point
-            if (this.region.totalMediaObjects > 1 &&
-              elapsedTimeMs >= preloadTimeBufferMs &&
-              !isPreparingNextMedia
-            ) {
-                isPreparingNextMedia = true;
-                this.region.prepareNextMedia();
+            if (elapsedTimeMs >= preloadTimeBufferMs) {
+                this.prepareNextMediaOnce();
             }
 
             // Compare against wall-clock elapsed rather than tick count so the end
@@ -381,7 +382,7 @@ export class Media implements IMedia {
 
             // Sleep until the sooner of: preload trigger or end deadline.
             let nextFireMs = deadlineMs - elapsedTimeMs;
-            if (!isPreparingNextMedia && this.region.totalMediaObjects > 1) {
+            if (!this.nextMediaPrepared && this.region.totalMediaObjects > 1) {
                 const preloadRemaining = preloadTimeBufferMs - elapsedTimeMs;
                 if (preloadRemaining > 0) {
                     nextFireMs = Math.min(nextFireMs, preloadRemaining);
@@ -401,6 +402,15 @@ export class Media implements IMedia {
 
         console.debug('startMediaTimer: Showing Media ' + media.id + ' for ' + startDurationS + 's of Region ' + media.region.regionId);
     };
+
+    /**
+     * Preload the next media in the region, once per play of this media.
+     */
+    private prepareNextMediaOnce() {
+        if (this.nextMediaPrepared || this.region.totalMediaObjects <= 1) return;
+        this.nextMediaPrepared = true;
+        this.region.prepareNextMedia();
+    }
 
     private on<E extends keyof IMediaEvents>(event: E, callback: IMediaEvents[E]) {
         return this.emitter.on(event, callback);
