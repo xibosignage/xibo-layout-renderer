@@ -456,6 +456,7 @@ export class Media implements IMedia {
 
         if (this.mediaType === 'image' ||
             this.mediaType === 'video' ||
+            this.mediaType === 'localvideo' ||
             this.mediaType === 'webpage' ||
             this.mediaType === 'htmlpackage'
         ) {
@@ -494,6 +495,11 @@ export class Media implements IMedia {
                 // this is an SSP Layout
                 if (this.region.layout.layoutId === -1) {
                     tmpUrl = this.uri;
+                }
+
+                // A Local Video plays exactly like a Video, only from its own path or URL
+                if (this.mediaType === 'localvideo') {
+                    this.mediaType = 'video';
                 }
             }
 
