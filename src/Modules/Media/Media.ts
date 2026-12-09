@@ -162,7 +162,13 @@ export class Media implements IMedia {
                     this.startMediaTimer(media);
                 }
             } else if (media.mediaType === 'audio') {
-                AudioMedia(media).init();
+                // The browser may refuse to play it at all. At natural length it then
+                // never ends on its own, so time it; a set duration is timed below.
+                AudioMedia(media, (blockedDurationS) => {
+                    if (media.state === MediaState.PLAYING && media.duration === 0) {
+                        this.startMediaTimer(media, blockedDurationS);
+                    }
+                }).init();
                 if (media.duration > 0) {
                     this.startMediaTimer(media);
                 }
@@ -288,26 +294,31 @@ export class Media implements IMedia {
         this.init();
     }
 
-    private startMediaTimer(media: IMedia) {
+    /**
+     * @param durationS how long the media runs in seconds, read at each wakeup;
+     * the widget's duration unless given
+     */
+    private startMediaTimer(media: IMedia, durationS: () => number = () => media.duration) {
+        const startDurationS = durationS();
         // Always reset the counter so a media replayed after cancellation runs
         // for its full duration rather than the residual time left from the
         // previous play.
         this.mediaTimeCount = 0;
 
         const preloadTimeMs = 2000;
-        let preloadTimeBufferMs = ((media.duration * 1000) / 2) - preloadTimeMs;
+        let preloadTimeBufferMs = ((startDurationS * 1000) / 2) - preloadTimeMs;
         let isPreparingNextMedia = false;
 
         if (preloadTimeBufferMs < preloadTimeMs) {
             // Use media duration when preloadTimeBufferMs is less than the preloadTimeMs
-            preloadTimeBufferMs = ((media.duration / 2) * 1000);
+            preloadTimeBufferMs = ((startDurationS / 2) * 1000);
         }
 
         console.debug('<><> XLR.debug >> [Media::startMediaTimer]', {
             preloadTimeMs,
             preloadTimeBufferMs,
             isPreparingNextMedia,
-            mediaDuration: media.duration,
+            mediaDuration: startDurationS,
         });
 
         // Capture wall-clock start time so elapsed is measured from real time rather
@@ -323,7 +334,7 @@ export class Media implements IMedia {
             // Re-read deadline each wakeup so extendWidgetDuration / setWidgetDuration
             // are picked up automatically — if the deadline moved forward the end check
             // below is false and we reschedule for the new remaining time.
-            const deadlineMs = media.duration * 1000;
+            const deadlineMs = durationS() * 1000;
 
             // Keep mediaTimeCount in whole seconds for backward-compat with any
             // external code that reads it (e.g. stats).
@@ -383,12 +394,12 @@ export class Media implements IMedia {
 
         // First fire: wake at whichever event comes first.
         const firstFireMs = (this.region.totalMediaObjects > 1)
-            ? Math.min(preloadTimeBufferMs, media.duration * 1000)
-            : media.duration * 1000;
+            ? Math.min(preloadTimeBufferMs, startDurationS * 1000)
+            : startDurationS * 1000;
 
         this.mediaTimer = setTimeout(scheduleNext, Math.max(firstFireMs, 50));
 
-        console.debug('startMediaTimer: Showing Media ' + media.id + ' for ' + media.duration + 's of Region ' + media.region.regionId);
+        console.debug('startMediaTimer: Showing Media ' + media.id + ' for ' + startDurationS + 's of Region ' + media.region.regionId);
     };
 
     private on<E extends keyof IMediaEvents>(event: E, callback: IMediaEvents[E]) {

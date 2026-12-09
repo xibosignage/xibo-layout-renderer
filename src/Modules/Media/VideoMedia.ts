@@ -22,7 +22,15 @@ import videojs from 'video.js';
 import Player from "video.js/dist/types/player";
 
 import { IMedia } from '../../Types/Media';
-import {capitalizeStr, videoFileType, getFileExt, getMediaId, playerReportFault, FaultCodes} from '../Generators';
+import {
+    capitalizeStr,
+    videoFileType,
+    getFileExt,
+    getMediaId,
+    playerReportFault,
+    playOrPlayMuted,
+    FaultCodes,
+} from '../Generators';
 import {ConsumerPlatform, IXlr} from '../../types';
 import { elementSummary, playerSummary } from '../../Lib';
 
@@ -186,11 +194,9 @@ export function VideoMedia(media: IMedia, xlr: IXlr) {
                     console.debug(`??? XLR.debug >> VideoMedia: ${capitalizeStr(media.mediaType)} for media > ${media.id} is now playing . . .`);
                 });
 
-                // @NOTE: When video is paused due to fail in unmuting the video
-                // and video has media.duration = 0, the video will stay paused and the video cycle won't end
-                // @TODO: Add timer when video is paused due to unmuting fail and duration that is equal to 0
-                // @NOTE: The pause issue when unmuting the video is mainly on a browser level.
-                // Please visit https://developer.chrome.com/blog/autoplay/ for more info.
+                // When the browser refuses to play the video with sound (its autoplay
+                // policy, https://developer.chrome.com/blog/autoplay/), it plays muted
+                // instead: see playOrPlayMuted.
 
                 vjsPlayer.ready(() => {
                     // Add guard making sure that video element is present
@@ -203,6 +209,13 @@ export function VideoMedia(media: IMedia, xlr: IXlr) {
                     if (vjsPlayer !== undefined) {
                         vjsPlayer.muted(true);
 
+                        // Mutes the video, saying whether it was playing with sound
+                        const muteVideo = () => {
+                            if (vjsPlayer.muted()) return false;
+                            vjsPlayer.muted(true);
+                            return true;
+                        };
+
                         // Race promise between a 0.5s play and a 5s skip
                         Promise.race([
                             new Promise((resolve, reject) => setTimeout(async () => {
@@ -213,7 +226,7 @@ export function VideoMedia(media: IMedia, xlr: IXlr) {
                                         // Set video mute/unmute based on setting once playing
                                         vjsPlayer.muted(media.muted);
 
-                                        await vjsPlayer.play();
+                                        await playOrPlayMuted(() => vjsPlayer.play(), muteVideo, media);
                                     }
                                     // Resolve if play works
                                     resolve(true);
@@ -354,8 +367,14 @@ export function VideoMedia(media: IMedia, xlr: IXlr) {
         play: function() {
             const vjsPlayer = videojs(mediaId);
             if (vjsPlayer !== undefined) {
-                vjsPlayer.play()
-                  ?.catch(async (error) => {
+                const muteVideo = () => {
+                    if (vjsPlayer.muted()) return false;
+                    vjsPlayer.muted(true);
+                    return true;
+                };
+
+                playOrPlayMuted(() => vjsPlayer.play(), muteVideo, media)
+                  .catch(async (error) => {
                       if (error === 'Timeout') {
                           console.debug(`??? XLR.debug >> VideoMedia: ${capitalizeStr(media.mediaType)} for media > ${media.id} : Promise not resolved within 5 seconds. Move to next media`);
                           this.stop();
