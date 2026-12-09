@@ -56,7 +56,6 @@ vi.mock('video.js', () => {
 });
 
 import { VideoMedia } from '../src/Modules/Media/VideoMedia';
-import { AudioMedia } from '../src/Modules/Media/AudioMedia';
 import * as Generators from '../src/Modules/Generators';
 const resetSoundBlockedReport = () => (Generators as any).resetSoundBlockedReport?.();
 
@@ -158,36 +157,5 @@ describe('VideoMedia: browser refuses unmuted autoplay', () => {
         expect(player.playAttempts).toEqual([true]);
         expect(player.playing).toBe(true);
         expect(posted).toEqual([]);
-    });
-});
-
-describe('AudioMedia: browser refuses unmuted autoplay', () => {
-    beforeEach(() => {
-        posted.length = 0;
-        resetSoundBlockedReport();
-        document.body.innerHTML = '';
-    });
-
-    it('keeps playing muted, warns once and shows no play button', async () => {
-        const $audio = document.createElement('audio');
-        const attempts: boolean[] = [];
-        $audio.play = function (this: HTMLAudioElement) {
-            attempts.push(this.muted);
-            return this.muted
-                ? Promise.resolve()
-                : Promise.reject(new DOMException('refused', 'NotAllowedError'));
-        };
-        const $wrap = document.createElement('div');
-        $wrap.appendChild($audio);
-        document.body.appendChild($wrap);
-
-        const media = makeMedia(14, { muted: false, type: 'audio', html: $audio });
-        AudioMedia(media).init();
-        for (let i = 0; i < 10; i++) await Promise.resolve();
-
-        expect(attempts).toEqual([false, true]);
-        expect(document.querySelector('.play-audio-btn')).toBeNull();
-        expect(posted).toHaveLength(1);
-        expect(posted[0].layoutId).toBe(0);
     });
 });

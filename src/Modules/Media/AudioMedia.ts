@@ -23,7 +23,26 @@ import { capitalizeStr, playOrPlayMuted } from '../Generators';
 
 import './media.css';
 
-export function AudioMedia(media: IMedia) {
+/**
+ * How long a blocked Audio widget at natural length (duration 0) runs when the
+ * audio file's length is not known (it never loaded its metadata).
+ */
+export const BLOCKED_AUDIO_FALLBACK_DURATION_S = 10;
+
+/** The audio file's length in seconds when known, else the fallback */
+function blockedAudioDuration($audioMedia: HTMLAudioElement) {
+    const duration = $audioMedia.duration;
+    return Number.isFinite(duration) && duration > 0
+        ? duration
+        : BLOCKED_AUDIO_FALLBACK_DURATION_S;
+}
+
+/**
+ * @param onBlocked called when the browser refuses to play the audio at all,
+ * with how long the widget should run in seconds (read again as it runs, as
+ * the file's length may only become known later)
+ */
+export function AudioMedia(media: IMedia, onBlocked?: (durationS: () => number) => void) {
     const audioMediaObject = {
         init() {
             const $audioMedia = media.html as HTMLAudioElement;
@@ -46,9 +65,11 @@ export function AudioMedia(media: IMedia) {
 
                 // Muted, the audio still runs for its duration, so the widget
                 // and the layout keep their timing
+                let mutedByUs = false;
                 const muteAudio = () => {
                     if ($audioMedia.muted) return false;
                     $audioMedia.muted = true;
+                    mutedByUs = true;
                     return true;
                 };
 
@@ -57,7 +78,19 @@ export function AudioMedia(media: IMedia) {
                         console.debug('autoplay started . . .');
                     })
                     .catch((error) => {
-                        console.warn(`XLR >> AudioMedia: media ${media.id} could not play`, error);
+                        if ((error as Error)?.name !== 'NotAllowedError') {
+                            console.warn(`XLR >> AudioMedia: media ${media.id} could not play`, error);
+                            return;
+                        }
+
+                        // Chrome refuses audio before a user gesture even when muted.
+                        // Nothing plays, so unmute it again for the next time it plays,
+                        // and let the widget run its length silently so the region moves on.
+                        console.warn(`XLR >> AudioMedia: the browser blocked media ${media.id}, it will not play`);
+                        if (mutedByUs) {
+                            $audioMedia.muted = false;
+                        }
+                        onBlocked?.(() => blockedAudioDuration($audioMedia));
                     });
                 if (media.duration === 0) {
                     $audioMedia.ondurationchange = () => {

@@ -835,21 +835,24 @@ export enum FaultCodes {
     FaultVideoUnexpected = 2099,
 }
 
-let soundBlockedReported = false;
+/** When the last "sound blocked" fault expires (ms since epoch); 0 when none was reported */
+let soundBlockedReportExpiresAt = 0;
 
 /** For tests: let the next blocked sound be reported again */
 export function resetSoundBlockedReport() {
-    soundBlockedReported = false;
+    soundBlockedReportExpiresAt = 0;
 }
 
 /**
  * Play a video or audio widget, and when the browser's autoplay policy refuses
- * to play it with sound (NotAllowedError), play it muted instead. Muted
- * autoplay is always allowed, so the widget and its layout keep playing.
+ * to play it with sound (NotAllowedError), play it muted instead. Chrome
+ * allows a muted video to autoplay, so the widget and its layout keep playing;
+ * it refuses a muted audio too, and then the error is rethrown.
  *
  * `mute` mutes the element and returns whether it was playing with sound; an
  * element that was already muted has nothing to fall back to, so its error is
- * rethrown. Any other error is rethrown too.
+ * rethrown. Any other error is rethrown too. A blocked sound is reported as
+ * a display fault (see reportSoundBlocked), also when the muted retry is refused.
  */
 export async function playOrPlayMuted(
     play: () => Promise<unknown> | undefined,
@@ -864,31 +867,45 @@ export async function playOrPlayMuted(
         }
 
         console.warn(`XLR >> ${capitalizeStr(media.mediaType)} for media ${media.id}: the browser blocked its sound, playing muted`);
-        await play();
+        try {
+            await play();
+        } catch (retryError) {
+            // Chrome exempts only <video> from the block when muted: a muted
+            // <audio> is refused too. The sound is still blocked, so say so.
+            if ((retryError as Error)?.name === 'NotAllowedError') {
+                reportSoundBlocked(media);
+            }
+            throw retryError;
+        }
         reportSoundBlocked(media);
     }
 }
 
 /**
- * Tell the player, once per page load, that the browser is blocking sound.
+ * Tell the player that the browser is blocking sound: once, then again each
+ * time the last report has expired, so a display that stays blocked keeps
+ * showing the fault.
  *
  * It is a display fault, not a layout one: no layoutId, because ChromeOS
  * treats a layout with an active fault as invalid and stops scheduling it,
  * and the layout is playing fine.
  */
 function reportSoundBlocked(media: IMedia) {
-    if (soundBlockedReported) return;
-    soundBlockedReported = true;
+    const now = new Date();
+    if (now.getTime() < soundBlockedReportExpiresAt) return;
+
+    const expires = new Date(setExpiry(1));
+    soundBlockedReportExpiresAt = expires.getTime();
 
     const platform = media.region.xlr.config.platform;
     const fault = {
         type: 'MEDIA_FAULT',
         code: FaultCodes.FaultSoundBlocked,
-        reason: 'Sound blocked by the browser\'s autoplay policy, playing muted',
+        reason: 'Sound blocked by the browser\'s autoplay policy: videos play muted, audio widgets do not play',
         mediaId: media.id,
         layoutId: 0,
-        date: format(new Date(), 'yyyy-MM-dd HH:mm:ss'),
-        expires: format(new Date(setExpiry(1)), 'yyyy-MM-dd HH:mm:ss'),
+        date: format(now, 'yyyy-MM-dd HH:mm:ss'),
+        expires: format(expires, 'yyyy-MM-dd HH:mm:ss'),
     };
 
     if (platform === ConsumerPlatform.CHROMEOS) {
