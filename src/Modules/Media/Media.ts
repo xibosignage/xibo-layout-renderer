@@ -100,6 +100,8 @@ export class Media implements IMedia {
     playlistIsRandom: boolean = false;
     private isSspWidget: boolean = false;
     private mediaTimeCount = 0;
+    // Has the next media in the region been preloaded during this play?
+    private nextMediaPrepared = false;
     private xlr: IXlr = <IXlr>{};
     private readonly statsBC = new BroadcastChannel('statsBC');
     private hasCommandExecuted: boolean;
@@ -162,7 +164,13 @@ export class Media implements IMedia {
                     this.startMediaTimer(media);
                 }
             } else if (media.mediaType === 'audio') {
-                AudioMedia(media).init();
+                // The browser may refuse to play it at all. At natural length it then
+                // never ends on its own, so time it; a set duration is timed below.
+                AudioMedia(media, (blockedDurationS) => {
+                    if (media.state === MediaState.PLAYING && media.duration === 0) {
+                        this.startMediaTimer(media, blockedDurationS);
+                    }
+                }).init();
                 if (media.duration > 0) {
                     this.startMediaTimer(media);
                 }
@@ -235,6 +243,9 @@ export class Media implements IMedia {
             // A user-triggered next/prev action may have already moved currMedia
             // on, in which case the timer firing here would cause a double-advance.
             if (media === media.region.currMedia) {
+                // A widget that ends before its preload point (xiboIC.expireNow, or a
+                // shortened duration) has not prepared the next one yet
+                this.prepareNextMediaOnce();
                 media.region.playNextMedia();
             }
         });
@@ -288,26 +299,31 @@ export class Media implements IMedia {
         this.init();
     }
 
-    private startMediaTimer(media: IMedia) {
+    /**
+     * @param durationS how long the media runs in seconds, read at each wakeup;
+     * the widget's duration unless given
+     */
+    private startMediaTimer(media: IMedia, durationS: () => number = () => media.duration) {
+        const startDurationS = durationS();
         // Always reset the counter so a media replayed after cancellation runs
         // for its full duration rather than the residual time left from the
         // previous play.
         this.mediaTimeCount = 0;
 
         const preloadTimeMs = 2000;
-        let preloadTimeBufferMs = ((media.duration * 1000) / 2) - preloadTimeMs;
-        let isPreparingNextMedia = false;
+        let preloadTimeBufferMs = ((startDurationS * 1000) / 2) - preloadTimeMs;
+        this.nextMediaPrepared = false;
 
         if (preloadTimeBufferMs < preloadTimeMs) {
             // Use media duration when preloadTimeBufferMs is less than the preloadTimeMs
-            preloadTimeBufferMs = ((media.duration / 2) * 1000);
+            preloadTimeBufferMs = ((startDurationS / 2) * 1000);
         }
 
         console.debug('<><> XLR.debug >> [Media::startMediaTimer]', {
             preloadTimeMs,
             preloadTimeBufferMs,
-            isPreparingNextMedia,
-            mediaDuration: media.duration,
+            nextMediaPrepared: this.nextMediaPrepared,
+            mediaDuration: startDurationS,
         });
 
         // Capture wall-clock start time so elapsed is measured from real time rather
@@ -323,19 +339,15 @@ export class Media implements IMedia {
             // Re-read deadline each wakeup so extendWidgetDuration / setWidgetDuration
             // are picked up automatically — if the deadline moved forward the end check
             // below is false and we reschedule for the new remaining time.
-            const deadlineMs = media.duration * 1000;
+            const deadlineMs = durationS() * 1000;
 
             // Keep mediaTimeCount in whole seconds for backward-compat with any
             // external code that reads it (e.g. stats).
             this.mediaTimeCount = Math.floor(elapsedTimeMs / 1000);
 
             // Trigger preload when we reach the buffer point
-            if (this.region.totalMediaObjects > 1 &&
-              elapsedTimeMs >= preloadTimeBufferMs &&
-              !isPreparingNextMedia
-            ) {
-                isPreparingNextMedia = true;
-                this.region.prepareNextMedia();
+            if (elapsedTimeMs >= preloadTimeBufferMs) {
+                this.prepareNextMediaOnce();
             }
 
             // Compare against wall-clock elapsed rather than tick count so the end
@@ -370,7 +382,7 @@ export class Media implements IMedia {
 
             // Sleep until the sooner of: preload trigger or end deadline.
             let nextFireMs = deadlineMs - elapsedTimeMs;
-            if (!isPreparingNextMedia && this.region.totalMediaObjects > 1) {
+            if (!this.nextMediaPrepared && this.region.totalMediaObjects > 1) {
                 const preloadRemaining = preloadTimeBufferMs - elapsedTimeMs;
                 if (preloadRemaining > 0) {
                     nextFireMs = Math.min(nextFireMs, preloadRemaining);
@@ -383,13 +395,22 @@ export class Media implements IMedia {
 
         // First fire: wake at whichever event comes first.
         const firstFireMs = (this.region.totalMediaObjects > 1)
-            ? Math.min(preloadTimeBufferMs, media.duration * 1000)
-            : media.duration * 1000;
+            ? Math.min(preloadTimeBufferMs, startDurationS * 1000)
+            : startDurationS * 1000;
 
         this.mediaTimer = setTimeout(scheduleNext, Math.max(firstFireMs, 50));
 
-        console.debug('startMediaTimer: Showing Media ' + media.id + ' for ' + media.duration + 's of Region ' + media.region.regionId);
+        console.debug('startMediaTimer: Showing Media ' + media.id + ' for ' + startDurationS + 's of Region ' + media.region.regionId);
     };
+
+    /**
+     * Preload the next media in the region, once per play of this media.
+     */
+    private prepareNextMediaOnce() {
+        if (this.nextMediaPrepared || this.region.totalMediaObjects <= 1) return;
+        this.nextMediaPrepared = true;
+        this.region.prepareNextMedia();
+    }
 
     private on<E extends keyof IMediaEvents>(event: E, callback: IMediaEvents[E]) {
         return this.emitter.on(event, callback);
@@ -445,6 +466,7 @@ export class Media implements IMedia {
 
         if (this.mediaType === 'image' ||
             this.mediaType === 'video' ||
+            this.mediaType === 'localvideo' ||
             this.mediaType === 'webpage' ||
             this.mediaType === 'htmlpackage'
         ) {
@@ -483,6 +505,11 @@ export class Media implements IMedia {
                 // this is an SSP Layout
                 if (this.region.layout.layoutId === -1) {
                     tmpUrl = this.uri;
+                }
+
+                // A Local Video plays exactly like a Video, only from its own path or URL
+                if (this.mediaType === 'localvideo') {
+                    this.mediaType = 'video';
                 }
             }
 

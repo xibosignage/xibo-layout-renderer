@@ -785,9 +785,10 @@ export default class Region implements IRegion {
                 return;
             }
 
-            // Same for a single non-looping image/video: hold its last frame
-            // rather than replaying it. Replaying a video here restarted the
-            // player that VideoMedia.stop() was about to dispose, blanking the region.
+            // Same for a single image/video: hold it rather than replaying it.
+            // A looping video keeps looping in video.js until the layout ends.
+            // Replaying a video here restarted the player that the media timer
+            // was about to dispose, blanking the region.
             if (this.isFrozenOn(this.currMedia)) {
                 return;
             }
@@ -797,15 +798,15 @@ export default class Region implements IRegion {
     };
 
     /**
-     * Is this region holding the given image/video on its last frame until the
-     * layout ends? True once a single-item, non-looping region has completed.
+     * Is this region holding the given image/video until the layout ends?
+     * True once a single-item region has completed. A non-looping video stays
+     * on its last frame, a looping one keeps looping.
      */
     isFrozenOn(media: IMedia | undefined): boolean {
         return media !== undefined &&
             this.complete &&
             this.totalMediaObjects === 1 &&
             this.currMedia === media &&
-            !media.loop &&
             (media.mediaType === 'image' || media.mediaType === 'video');
     }
 

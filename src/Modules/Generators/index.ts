@@ -23,6 +23,8 @@ export {
     createMediaElement,
     loadIframeAfterLayout,
     playerReportFault,
+    playOrPlayMuted,
+    resetSoundBlockedReport,
     getAllAttributes,
     prepareAudioMedia,
     prepareHtmlMedia,
