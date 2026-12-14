@@ -519,20 +519,45 @@ export function prepareIframe(media: IMedia) {
         iframe.dataset.src = `${media.url}&width=${media.divWidth}&height=${media.divHeight}`;
     }
 
-    const displayTags = media.region.xlr.config.displayTags;
-
-    // Only the Embedded widget type runs user-authored code that may need displayTags context.
-    const isEmbeddedWidget = media.url !== null && media.mediaType === 'embedded';
-
-    if (displayTags && Object.keys(displayTags).length > 0 && isEmbeddedWidget) {
-        iframe.onload = () => {
-            if (iframe.contentWindow && (iframe.contentWindow as any).xiboIC) {
-                (iframe.contentWindow as any).xiboIC.set(media.id, 'displayTags', displayTags);
-            }
-        };
+    // Every widget the CMS renders as HTML loads xiboIC, so each one gets the display tags.
+    // A Webpage is a third party page and an HTML Package has no widget id, so neither does.
+    if (media.render === 'html' && media.url !== null) {
+        iframe.addEventListener('load', () => setWidgetDisplayTags(iframe, media));
     }
 
     return iframe;
+}
+
+/**
+ * Give a loaded widget the display's tags, read with
+ * `xiboIC.get(xiboICTargetId, 'displayTags')` inside the widget.
+ *
+ * Called on every load of the iframe, with the tags as they are then, so a widget
+ * shown again after the CMS changed them gets the new ones. The widget's own code
+ * has already run by then: it must read the tags when it uses them.
+ *
+ * The widget gets a copy, so it can't change the player's tags. Always set, even
+ * when empty, so a widget can tell "no tags" from "not set yet".
+ *
+ * Only a same origin widget can be reached (ChromeOS). On Electron the widget is
+ * cross-origin and the player sets the tags itself, so the expected SecurityError
+ * is ignored.
+ */
+export function setWidgetDisplayTags(iframe: HTMLIFrameElement, media: IMedia) {
+    const displayTags = media.region.xlr.config.displayTags ?? {};
+
+    try {
+        const xiboIC = (iframe.contentWindow as any)?.xiboIC;
+
+        if (xiboIC && typeof xiboIC.set === 'function') {
+            xiboIC.set(media.id, 'displayTags', { ...displayTags });
+        }
+    } catch (e) {
+        console.debug('[XLR::setWidgetDisplayTags] Widget not reachable, tags not set', {
+            mediaId: media.id,
+            error: (e as Error)?.message ?? String(e),
+        });
+    }
 }
 
 /**
