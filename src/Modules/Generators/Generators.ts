@@ -664,6 +664,15 @@ export function createMediaElement(mediaObject: IMedia) {
         background-position: center;
     `;
 
+    // Show Full Screen media takes the layout's size, so it also starts at the layout's
+    // top left: its region's offset, taken back, puts it there.
+    if (self.options.showfullscreen === '1') {
+        cssText += `
+            left: ${-self.region.offsetX}px;
+            top: ${-self.region.offsetY}px;
+        `;
+    }
+
     if (self.mediaType !== 'video') {
         cssText += `
             visibility: hidden;
@@ -798,6 +807,14 @@ export function prepareVideoMedia(media: IMedia, region: IRegion) {
         errorDisplay: !reportToPlayerPlatform.includes(region.xlr.config.platform),
         loop: media.loop,
     });
+
+    // video.js copies the <video>'s style onto the wrapper it builds and keeps it on the
+    // <video> too. The wrapper takes a full-screen offset; the <video> stays at its top left.
+    const $tech = (media.player.el() as HTMLElement).querySelector<HTMLElement>('.vjs-tech');
+    if ($tech) {
+        $tech.style.setProperty('left', '0');
+        $tech.style.setProperty('top', '0');
+    }
 
     (media.player.el() as HTMLElement).style.setProperty('visibility', 'hidden');
     (media.player.el() as HTMLElement).style.setProperty('opacity', '0');
