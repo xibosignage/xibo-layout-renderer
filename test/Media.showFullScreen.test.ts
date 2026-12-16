@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Region from '../src/Modules/Region/Region';
+import { compassPoints, flyTransitionKeyframes } from '../src/Modules/Transitions/Transitions';
 
 // A 1920x1080 layout drawn in a 1536x864 window, as on the display in the issue
 const SCALE = 0.8;
@@ -82,9 +83,10 @@ const px = (value: string) => Number.parseFloat(value || '0');
 
 /** Where an element inside a region is drawn, relative to the layout's top left */
 function boxInLayout(region: Region, $el: HTMLElement): Box {
+    // An absolutely positioned box is moved by both its left/top and its margins
     return {
-        left: px(region.html.style.left) + px($el.style.left),
-        top: px(region.html.style.top) + px($el.style.top),
+        left: px(region.html.style.left) + px($el.style.left) + px($el.style.marginLeft),
+        top: px(region.html.style.top) + px($el.style.top) + px($el.style.marginTop),
         width: px($el.style.width),
         height: px($el.style.height),
     };
@@ -98,6 +100,8 @@ function videoBox(region: Region): Box {
     // The <video> fills the wrapper from its top left; only the wrapper is offset
     expect(px($video.style.left)).toBe(0);
     expect(px($video.style.top)).toBe(0);
+    expect(px($video.style.marginLeft)).toBe(0);
+    expect(px($video.style.marginTop)).toBe(0);
 
     return boxInLayout(region, $wrapper);
 }
@@ -121,6 +125,42 @@ describe('Show Full Screen video', () => {
 
         expect(videoBox(region)).toEqual(wholeLayout);
     });
+
+    it('offsets with margins, leaving left/top to the Fly transitions', () => {
+        const region = playRegion({ left: 960, top: 60 }, [{ showFullScreen: true }]);
+        const $wrapper = region.html.querySelector('.video-js') as HTMLElement;
+
+        expect($wrapper.style.marginLeft).toBe(`${-960 * SCALE}px`);
+        expect($wrapper.style.marginTop).toBe(`${-60 * SCALE}px`);
+        expect($wrapper.style.left).toBe('');
+        expect($wrapper.style.top).toBe('');
+    });
+
+    it.each(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as compassPoints[])(
+        'still covers the layout where a Fly %s transition leaves left/top',
+        (direction) => {
+            const region = playRegion({ left: 960, top: 60 }, [{ showFullScreen: true }]);
+            const media = region.mediaObjects[0];
+            const $wrapper = region.html.querySelector('.video-js') as HTMLElement;
+            const size = { width: media.divWidth, height: media.divHeight };
+
+            // jsdom has no Web Animations. A Fly animation has fill: 'forwards', so its
+            // left/top override the inline ones: apply the values it holds at rest, at the
+            // end of a Fly in and at the start of a Fly out.
+            const rest = [
+                flyTransitionKeyframes({ trans: 'in', direction, ...size }).to,
+                flyTransitionKeyframes({ trans: 'out', direction, ...size }).from,
+            ];
+
+            for (const frame of rest) {
+                for (const [prop, value] of Object.entries(frame)) {
+                    $wrapper.style.setProperty(prop, String(value));
+                }
+
+                expect(videoBox(region)).toEqual(wholeLayout);
+            }
+        },
+    );
 
     it('does the same for a Local Video', () => {
         const region = playRegion({ left: 960, top: 60 }, [{ type: 'localvideo', showFullScreen: true }]);
