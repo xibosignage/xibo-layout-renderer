@@ -132,7 +132,11 @@ export default class Region implements IRegion {
         this.offsetY = (this.xml) ? Number(this.xml?.getAttribute('top')) * this.layout.scaleFactor : 0;
         this.zIndex = (this.xml) ? Number(this.xml?.getAttribute('zindex')) : 0;
 
-        const regionOptions = this.xml?.getElementsByTagName('options');
+        // Only the region's own <options>: getElementsByTagName('options') also returns
+        // each widget's, so one widget's options (e.g. showFullScreen, transIn) became the
+        // defaults of every later widget and region.
+        const regionOptions = Array.from(this.xml?.children ?? [])
+            .filter((child) => child.nodeName === 'options');
 
         if (regionOptions) {
             for (let _options of Array.from(regionOptions)) {
