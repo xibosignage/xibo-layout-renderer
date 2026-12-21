@@ -689,6 +689,16 @@ export function createMediaElement(mediaObject: IMedia) {
         background-position: center;
     `;
 
+    // Show Full Screen media takes the layout's size, so it also starts at the layout's
+    // top left: its region's offset, taken back, puts it there. Margins, not left/top,
+    // so that a Fly transition (which animates left/top) can't undo it.
+    if (self.options.showfullscreen === '1') {
+        cssText += `
+            margin-left: ${-self.region.offsetX}px;
+            margin-top: ${-self.region.offsetY}px;
+        `;
+    }
+
     if (self.mediaType !== 'video') {
         cssText += `
             visibility: hidden;
@@ -823,6 +833,14 @@ export function prepareVideoMedia(media: IMedia, region: IRegion) {
         errorDisplay: !reportToPlayerPlatform.includes(region.xlr.config.platform),
         loop: media.loop,
     });
+
+    // video.js copies the <video>'s style onto the wrapper it builds and keeps it on the
+    // <video> too. The wrapper takes a full-screen offset; the <video> stays at its top left.
+    const $tech = (media.player.el() as HTMLElement).querySelector<HTMLElement>('.vjs-tech');
+    if ($tech) {
+        $tech.style.setProperty('margin-left', '0');
+        $tech.style.setProperty('margin-top', '0');
+    }
 
     (media.player.el() as HTMLElement).style.setProperty('visibility', 'hidden');
     (media.player.el() as HTMLElement).style.setProperty('opacity', '0');
