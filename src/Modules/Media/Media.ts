@@ -514,9 +514,15 @@ export class Media implements IMedia {
             }
 
             // Open Natively webpage: decode the URI then substitute [[tagName]] placeholders.
+            // A tag value is typed by hand, so it is encoded: an unescaped & or # would cut the
+            // URL short. A tag this display does not have stays as it is, brackets included.
             if (this.mediaType === 'webpage' && this.options['modeid'] === '1') {
                 const displayTags = this.xlr.config.displayTags ?? {};
-                tmpUrl = decodeURIComponent(this.uri).replace(/\[\[(\w+)\]\]/g, (_, key) => displayTags[key] ?? '');
+                tmpUrl = decodeURIComponent(this.uri).replace(/\[\[(\w+)\]\]/g, (match, key) =>
+                    Object.prototype.hasOwnProperty.call(displayTags, key)
+                        ? encodeURIComponent(displayTags[key])
+                        : match
+                );
             }
 
             this.url = tmpUrl;
