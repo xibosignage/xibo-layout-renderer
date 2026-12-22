@@ -84,6 +84,7 @@ export interface IRegion {
     reset(): void;
 
     run(): void;
+    setFullScreen(isFullScreen: boolean): void;
 
     sHeight: number;
     sWidth: number;
@@ -153,6 +154,8 @@ export const initialRegion: IRegion = {
     reset() {
     },
     run() {
+    },
+    setFullScreen() {
     },
     sHeight: 0,
     sWidth: 0,

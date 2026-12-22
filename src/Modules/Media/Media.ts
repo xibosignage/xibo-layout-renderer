@@ -600,6 +600,9 @@ export class Media implements IMedia {
             });
 
             if ($media) {
+                // Above the other regions while full screen, back on its layer otherwise
+                this.region.setFullScreen(this.options.showfullscreen === '1');
+
                 if (this.mediaType === 'video') {
                     console.debug('??? XLR.debug >> Media.run() > showCurrentMedia() - Video media::START', {
                         mediaPlayer: playerSummary(this.player),
