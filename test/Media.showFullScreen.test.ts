@@ -272,3 +272,107 @@ describe('Show Full Screen video in a layout parsed from its XLF', () => {
     });
 });
 
+
+/*
+ * xibosignage/xibo-layout-renderer#164: each region is its own stacking context, so a
+ * full-screen video stayed under any region on a higher layer, and under a region on the
+ * same layer drawn after its own.
+ */
+describe('Show Full Screen video above the other regions', () => {
+    beforeEach(() => {
+        document.body.innerHTML = '<div id="screen_container"></div>';
+    });
+
+    /**
+     * R1: a Video (full screen unless told otherwise), then a Text widget.
+     * R2 and R3: a Text widget each, on the layers given.
+     */
+    function playLayout(layers: { r1: number; r2: number; r3: number }, showFullScreen = true) {
+        const $screen = document.getElementById('screen_container') as HTMLElement;
+        Object.defineProperty($screen, 'offsetWidth', { value: LAYOUT_W });
+        Object.defineProperty($screen, 'offsetHeight', { value: LAYOUT_H });
+
+        const text = (id: number) => `<media id="${id}" type="text" render="html" duration="10" fileId="${id}">
+            <options><effect>none</effect></options>
+        </media>`;
+
+        const xlf = `<layout width="1920" height="1080" bgcolor="#000000">
+            <region id="1" width="960" height="540" top="540" left="960" zindex="${layers.r1}">
+                <options><loop>0</loop></options>
+                <media id="101" type="video" render="native" duration="10" fileId="101">
+                    <options>
+                        <uri>101.mp4</uri>
+                        <mute>1</mute>
+                        <showFullScreen>${showFullScreen ? 1 : 0}</showFullScreen>
+                    </options>
+                </media>
+                ${text(102)}
+            </region>
+            <region id="2" width="960" height="540" top="0" left="0" zindex="${layers.r2}">
+                <options><loop>0</loop></options>
+                ${text(201)}
+            </region>
+            <region id="3" width="960" height="540" top="0" left="960" zindex="${layers.r3}">
+                <options><loop>0</loop></options>
+                ${text(301)}
+            </region>
+        </layout>`;
+
+        const xlr: any = {
+            config: { platform: 'electron', appHost: 'http://localhost:9696/files/', config: {} },
+            emitter: { emit: vi.fn() },
+            playlistCycleGroupSequence: new Map(),
+            playlistCycleGroupPlays: new Map(),
+        };
+
+        const layout = new Layout(
+            { id: 1, layoutId: 1, index: 0 } as any,
+            { idCounter: 0 } as any,
+            xlr,
+            new DOMParser().parseFromString(xlf, 'text/xml'),
+        );
+        for (const region of layout.regions) {
+            region.run();
+        }
+
+        return layout.regions as Region[];
+    }
+
+    const zIndexOf = (region: Region) => Number(region.html.style.zIndex);
+
+    it('is drawn above a region on a higher layer', () => {
+        const [r1, r2, r3] = playLayout({ r1: 1, r2: 5, r3: 3 });
+
+        expect(zIndexOf(r1)).toBeGreaterThan(zIndexOf(r2));
+        expect(zIndexOf(r1)).toBeGreaterThan(zIndexOf(r3));
+    });
+
+    it('is drawn above a region on the same layer drawn after it', () => {
+        const [r1, r2, r3] = playLayout({ r1: 2, r2: 2, r3: 2 });
+
+        expect(zIndexOf(r1)).toBeGreaterThan(zIndexOf(r2));
+        expect(zIndexOf(r1)).toBeGreaterThan(zIndexOf(r3));
+    });
+
+    it('leaves the other regions on their own layers', () => {
+        const [, r2, r3] = playLayout({ r1: 1, r2: 5, r3: 3 });
+
+        expect(zIndexOf(r2)).toBe(5);
+        expect(zIndexOf(r3)).toBe(3);
+    });
+
+    it('puts its region back on its own layer for the next widget', () => {
+        const [r1] = playLayout({ r1: 1, r2: 5, r3: 3 });
+
+        r1.playNextMedia();
+
+        expect(r1.currMedia?.id).toBe('102');
+        expect(zIndexOf(r1)).toBe(1);
+    });
+
+    it('leaves the region of a video that is not full screen on its own layer', () => {
+        const [r1] = playLayout({ r1: 1, r2: 5, r3: 3 }, false);
+
+        expect(zIndexOf(r1)).toBe(1);
+    });
+});

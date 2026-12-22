@@ -375,6 +375,23 @@ export default class Region implements IRegion {
         this.layout.regionExpired(skipExitTransition);
     }
 
+    /**
+     * Show Full Screen media covers the whole layout, so its region is drawn above every
+     * other region while that media shows, then put back on its own layer for the next one.
+     * Each region is its own stacking context, so nothing inside it can be raised instead.
+     */
+    setFullScreen(isFullScreen: boolean) {
+        if (!this.html?.style) {
+            return;
+        }
+
+        const zIndex = isFullScreen
+            ? Math.max(this.zIndex, ...this.layout.regions.map((region) => region.zIndex)) + 1
+            : this.zIndex;
+
+        this.html.style.setProperty('z-index', String(Math.round(zIndex)));
+    }
+
     run() {
         console.debug('??? XLR.debug >> Region Called Region::run > ', this.id);
 
